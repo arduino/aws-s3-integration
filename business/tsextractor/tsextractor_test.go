@@ -2,6 +2,7 @@ package tsextractor
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -268,4 +269,51 @@ func TestExtractionFlow_rawResolution(t *testing.T) {
 		assert.Contains(t, string(content), entry)
 		assert.NotContains(t, string(content), "pNOIMPORT")
 	}
+}
+
+func floatThings(ids ...string) map[string]iotclient.ArduinoThing {
+	things := make(map[string]iotclient.ArduinoThing, len(ids))
+	for _, id := range ids {
+		things[id] = iotclient.ArduinoThing{
+			Id:         id,
+			Name:       id,
+			Properties: []iotclient.ArduinoProperty{{Id: "prop-" + id, Name: "temperature", Type: "FLOAT"}},
+		}
+	}
+	return things
+}
+
+func TestExtractionFlow_partialFailure(t *testing.T) {
+	iotcl := iotMocks.NewAPI(t)
+	iotcl.On("GetTimeSeriesByThing", mock.Anything, "broken", mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+		Return(nil, false, errors.New("api error"))
+	iotcl.On("GetTimeSeriesByThing", mock.Anything, "ok", mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+		Return(&iotclient.ArduinoSeriesBatch{Responses: []iotclient.ArduinoSeriesResponse{
+			{Query: "property.prop-ok", Times: []time.Time{time.Now()}, Values: []float64{1.5}, CountValues: 1},
+		}}, false, nil)
+
+	writer, _, err := New(iotcl, logrus.NewEntry(logrus.New())).
+		ExportTSToFile(context.Background(), 60, floatThings("broken", "ok"), 300, "AVG", false)
+	assert.EqualError(t, err, "data export failed for 1 of 2 things")
+	assert.NotNil(t, writer)
+	defer writer.Delete()
+	writer.Close()
+
+	content, err := os.ReadFile(writer.GetFilePath())
+	assert.NoError(t, err)
+	assert.Contains(t, string(content), "prop-ok")
+}
+
+// Meaningful only with the race detector enabled
+func TestExtractionFlow_concurrentThings(t *testing.T) {
+	iotcl := iotMocks.NewAPI(t)
+	iotcl.On("GetTimeSeriesByThing", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+		After(20*time.Millisecond).
+		Return(&iotclient.ArduinoSeriesBatch{}, false, nil)
+
+	writer, _, err := New(iotcl, logrus.NewEntry(logrus.New())).
+		ExportTSToFile(context.Background(), 60, floatThings("a", "b", "c", "d", "e", "f"), 300, "AVG", false)
+	assert.NoError(t, err)
+	defer writer.Delete()
+	writer.Close()
 }

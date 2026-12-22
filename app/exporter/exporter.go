@@ -17,6 +17,7 @@ package exporter
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 
@@ -51,6 +52,9 @@ func New(key, secret, orgid string, tagsF *string, compress, enableAlignTimeWind
 	}, nil
 }
 
+// StartExporter extracts the samples of all matching things and uploads them to S3.
+// If the extraction fails for some things, the samples of the other ones are
+// uploaded anyway and an error is returned.
 func (s *samplesExporter) StartExporter(
 	ctx context.Context,
 	resolution, timeWindowMinutes int,
@@ -82,37 +86,40 @@ func (s *samplesExporter) StartExporter(
 		return err
 	}
 
-	if writer, from, err := tsextractorClient.ExportTSToFile(ctx, timeWindowMinutes, thingsMap, resolution, aggregationStat, s.enableAlignTimeWindow); err != nil {
-		if writer != nil {
-			writer.Close()
-			defer writer.Delete()
-		}
-		s.logger.Error("Error aligning time series samples: ", err)
-		return err
-	} else {
-		writer.Close()
-		defer writer.Delete()
+	writer, from, exportErr := tsextractorClient.ExportTSToFile(ctx, timeWindowMinutes, thingsMap, resolution, aggregationStat, s.enableAlignTimeWindow)
+	if writer == nil {
+		return exportErr
+	}
+	writer.Close()
+	defer writer.Delete()
 
-		fileToUpload := writer.GetFilePath()
-		destinationKeyFormat := "%s/%s.csv"
-		if s.compress {
-			s.logger.Infof("Compressing file: %s\n", fileToUpload)
-			compressedFile, err := utils.GzipFileCompression(fileToUpload)
-			if err != nil {
-				return err
-			}
-			fileToUpload = compressedFile
-			s.logger.Infof("Generated compressed file: %s\n", fileToUpload)
-			destinationKeyFormat = "%s/%s.csv.gz"
-			defer func(f string) { os.Remove(f) }(fileToUpload)
+	if exportErr != nil {
+		s.logger.Error("Error exporting time series samples: ", exportErr)
+		if writer.RecordCount() == 0 {
+			return exportErr
 		}
-
-		destinationKey := fmt.Sprintf(destinationKeyFormat, from.Format("2006-01-02"), from.Format("2006-01-02-15-04"))
-		s.logger.Infof("Uploading file %s to bucket %s/%s\n", fileToUpload, s3cl.DestinationBucket(), destinationKey)
-		if err := s3cl.WriteFile(ctx, destinationKey, fileToUpload); err != nil {
-			return err
-		}
+		s.logger.Warn("Uploading partial data")
 	}
 
-	return nil
+	fileToUpload := writer.GetFilePath()
+	destinationKeyFormat := "%s/%s.csv"
+	if s.compress {
+		s.logger.Infof("Compressing file: %s\n", fileToUpload)
+		compressedFile, err := utils.GzipFileCompression(fileToUpload)
+		if err != nil {
+			return errors.Join(exportErr, err)
+		}
+		fileToUpload = compressedFile
+		s.logger.Infof("Generated compressed file: %s\n", fileToUpload)
+		destinationKeyFormat = "%s/%s.csv.gz"
+		defer func(f string) { os.Remove(f) }(fileToUpload)
+	}
+
+	destinationKey := fmt.Sprintf(destinationKeyFormat, from.Format("2006-01-02"), from.Format("2006-01-02-15-04"))
+	s.logger.Infof("Uploading file %s to bucket %s/%s\n", fileToUpload, s3cl.DestinationBucket(), destinationKey)
+	if err := s3cl.WriteFile(ctx, destinationKey, fileToUpload); err != nil {
+		return errors.Join(exportErr, err)
+	}
+
+	return exportErr
 }

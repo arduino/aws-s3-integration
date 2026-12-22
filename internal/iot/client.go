@@ -99,9 +99,9 @@ func (cl *Client) ThingList(ctx context.Context, ids []string, device *string, s
 		request = request.Tags(t)
 	}
 
-	things, _, err := cl.api.ThingsV2Api.ThingsV2ListExecute(request)
+	things, httpResponse, err := cl.api.ThingsV2Api.ThingsV2ListExecute(request)
 	if err != nil {
-		err = fmt.Errorf("retrieving things, %w", errorDetail(err))
+		err = fmt.Errorf("retrieving things, %w", errorDetail(err, httpResponse))
 		return nil, err
 	}
 	return things, nil
@@ -139,7 +139,7 @@ func (cl *Client) GetTimeSeriesByThing(ctx context.Context, thingID string, from
 	request = request.BatchQueryRequestsMediaV1(batchQueryRequestsMediaV1)
 	ts, httpResponse, err := cl.api.SeriesV2Api.SeriesV2BatchQueryExecute(request)
 	if err != nil {
-		err = fmt.Errorf("retrieving time series: %w", errorDetail(err))
+		err = fmt.Errorf("retrieving time series: %w", errorDetail(err, httpResponse))
 		if httpResponse != nil && httpResponse.StatusCode == 429 { // Retry if rate limited
 			return nil, true, err
 		}
@@ -185,7 +185,7 @@ func (cl *Client) GetTimeSeriesStringSampling(ctx context.Context, properties []
 	request = request.BatchQuerySampledRequestsMediaV1(batchQueryRequestsMediaV1)
 	ts, httpResponse, err := cl.api.SeriesV2Api.SeriesV2BatchQuerySamplingExecute(request)
 	if err != nil {
-		err = fmt.Errorf("retrieving time series sampling: %w", errorDetail(err))
+		err = fmt.Errorf("retrieving time series sampling: %w", errorDetail(err, httpResponse))
 		if httpResponse != nil && httpResponse.StatusCode == 429 { // Retry if rate limited
 			return nil, true, err
 		}
@@ -224,7 +224,7 @@ func (cl *Client) GetRawTimeSeriesByThing(ctx context.Context, thingID string, f
 	request = request.BatchQueryRawRequestsMediaV1(batchQueryRequestsMediaV1)
 	ts, httpResponse, err := cl.api.SeriesV2Api.SeriesV2BatchQueryRawExecute(request)
 	if err != nil {
-		err = fmt.Errorf("retrieving raw time series: %w", errorDetail(err))
+		err = fmt.Errorf("retrieving raw time series: %w", errorDetail(err, httpResponse))
 		if httpResponse != nil && httpResponse.StatusCode == 429 { // Retry if rate limited
 			return nil, true, err
 		}

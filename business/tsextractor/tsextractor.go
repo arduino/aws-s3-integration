@@ -18,7 +18,6 @@ package tsextractor
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -70,6 +69,9 @@ func isRawResolution(resolution int) bool {
 	return resolution <= 0
 }
 
+// ExportTSToFile extracts the samples of all given things into a csv file.
+// If the extraction fails for some things, it returns an error together with the
+// writer holding the samples of the other ones: the caller must close and delete it.
 func (a *TsExtractor) ExportTSToFile(
 	ctx context.Context,
 	timeWindowInMinutes int,
@@ -148,8 +150,7 @@ func (a *TsExtractor) ExportTSToFile(
 			}
 
 			// Populate last value samples for ON_CHANGE properties, if needed
-			err = a.populateLastValueSamplesForOnChangeProperties(isRaw, thing, detectedProperties, writer)
-			if err != nil {
+			if err := a.populateLastValueSamplesForOnChangeProperties(isRaw, thing, detectedProperties, writer); err != nil {
 				a.logger.Error("Error populating last value data: ", err)
 				errorChannel <- err
 				return
@@ -164,14 +165,8 @@ func (a *TsExtractor) ExportTSToFile(
 	close(errorChannel)
 
 	// Check if there were errors
-	detectedErrors := false
-	for err := range errorChannel {
-		if err != nil {
-			a.logger.Error(err)
-		}
-	}
-	if detectedErrors {
-		return writer, from, errors.New("errors detected during data export")
+	if failed := len(errorChannel); failed > 0 {
+		return writer, from, fmt.Errorf("data export failed for %d of %d things", failed, len(thingsMap))
 	}
 
 	return writer, from, nil

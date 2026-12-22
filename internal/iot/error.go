@@ -17,35 +17,27 @@ package iot
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net/http"
 
 	iotclient "github.com/arduino/iot-client-go/v2"
 )
 
-// errorDetail takes a generic iot-client-go error
+// errorDetail takes a generic iot-client-go error with its http response
 // and tries to return a more detailed error.
-func errorDetail(err error) error {
-	apiErr, ok := err.(iotclient.GenericOpenAPIError)
-	if !ok {
+func errorDetail(err error, resp *http.Response) error {
+	var apiErr *iotclient.GenericOpenAPIError
+	if resp == nil || resp.StatusCode < http.StatusMultipleChoices || !errors.As(err, &apiErr) {
 		return err
 	}
 
-	modErr, ok := apiErr.Model().(iotclient.ModelError)
-	if ok {
-		if modErr.Detail != nil {
-			return fmt.Errorf("%w: %s", err, *modErr.Detail)
-		} else {
-			return err
-		}
+	var body struct {
+		Detail string `json:"detail"`
 	}
-
-	body := make(map[string]interface{})
-	if bodyErr := json.Unmarshal(apiErr.Body(), &body); bodyErr != nil {
-		return err
+	// The client error message prints the detail as a pointer: rebuild it from the status
+	if json.Unmarshal(apiErr.Body(), &body) != nil || body.Detail == "" {
+		return errors.New(resp.Status)
 	}
-	detail, ok := body["detail"]
-	if !ok {
-		return err
-	}
-	return fmt.Errorf("%w: %v", err, detail)
+	return fmt.Errorf("%s: %s", resp.Status, body.Detail)
 }

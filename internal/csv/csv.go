@@ -49,6 +49,7 @@ type CsvWriter struct {
 	csvWriter     *csv.Writer
 	filePath      string
 	isRawData     bool
+	recordCount   int
 }
 
 func (c *CsvWriter) Write(records [][]string) error {
@@ -60,9 +61,17 @@ func (c *CsvWriter) Write(records [][]string) error {
 		if err := c.csvWriter.Write(record); err != nil {
 			return err
 		}
+		c.recordCount++
 	}
 	c.csvWriter.Flush()
 	return nil
+}
+
+// RecordCount returns the number of records written so far, header excluded.
+func (c *CsvWriter) RecordCount() int {
+	c.fileWriteLock.Lock()
+	defer c.fileWriteLock.Unlock()
+	return c.recordCount
 }
 
 func (c *CsvWriter) GetFilePath() string {

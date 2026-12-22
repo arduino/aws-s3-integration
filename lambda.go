@@ -140,6 +140,9 @@ func HandleRequest(ctx context.Context, event *AWSS3ImportTrigger) (*string, err
 	if apikey == nil || apiSecret == nil {
 		return nil, errors.New("key and secret are required")
 	}
+	if destinationS3Bucket == nil || *destinationS3Bucket == "" {
+		return nil, errors.New("destination S3 bucket is required")
+	}
 	if aggregationStat == nil {
 		avgAggregation := "AVG"
 		aggregationStat = &avgAggregation
@@ -210,6 +213,7 @@ func configureExtractionResolution(logger *logrus.Entry, paramReader *parameters
 		res, err = paramReader.ReadConfigByStack(SamplesResoStack, stack)
 		if err != nil {
 			logger.Error("Error reading parameter "+paramReader.ResolveParameter(SamplesResoStack, stack), err)
+			return nil, err
 		}
 	} else {
 		resolution, err = paramReader.ReadIntConfig(SamplesResoSec)
