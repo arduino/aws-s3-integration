@@ -101,7 +101,7 @@ You can use tag filtering if you need to reduce export to a specific set of Thin
 ### Building code
 
 Core is built by dedicated git workflow. Release can be trigged via applying a new tag.
-It's also possible to compile code locally. Code compile requires go v 1.22.
+It's also possible to compile code locally. Code compile requires go v 1.27.
 To compile code:
 
 ```console
